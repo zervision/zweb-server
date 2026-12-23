@@ -47,11 +47,11 @@ type ServerConfig struct {
 //   - mode=remote：agent 由外部单独部署，server 不派生进程；
 //   - mode=off：不启用 agent。
 type AgentConfig struct {
-	Mode    string   `mapstructure:"mode"`
-	Exe     string   `mapstructure:"exe"`
-	Config  string   `mapstructure:"config"`
-	Token   string   `mapstructure:"token"` // 接入口令：优先取此配置，为空回退 ZWS_AGENT_TOKEN 环境变量
-	Args    []string `mapstructure:"args"`
+	Mode   string   `mapstructure:"mode"`
+	Exe    string   `mapstructure:"exe"`
+	Config string   `mapstructure:"config"`
+	Token  string   `mapstructure:"token"` // 接入口令：优先取此配置，为空回退 ZWS_AGENT_TOKEN 环境变量
+	Args   []string `mapstructure:"args"`
 }
 
 // MySQLConfig 数据库连接参数。字符集固定 utf8mb4（不开放配置）。
@@ -83,10 +83,12 @@ type JWTConfig struct {
 	ExpireHours int    `mapstructure:"expire_hours"`
 }
 
-// Load 从指定路径加载配置（yaml）。
+// Load 从指定路径加载配置（yaml）。缺省项由 SetDefault 补齐，保证
+// 最小配置（只填必改项）即可启动，默认值见 zdesign/03-端口与配置规范.md。
 func Load(path string) (*Config, error) {
 	v := viper.New()
 	v.SetConfigFile(path)
+	applyDefaults(v)
 	if err := v.ReadInConfig(); err != nil {
 		return nil, err
 	}
@@ -95,4 +97,30 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// applyDefaults 铺默认值：文件未写的键使用以下默认值。
+func applyDefaults(v *viper.Viper) {
+	v.SetDefault("server.port", 80)
+	v.SetDefault("server.mode", "release")
+
+	v.SetDefault("mysql.host", "127.0.0.1")
+	v.SetDefault("mysql.port", 3306)
+	v.SetDefault("mysql.user", "root")
+	v.SetDefault("mysql.database", "zws_base")
+
+	v.SetDefault("redis.host", "127.0.0.1")
+	v.SetDefault("redis.port", 6379)
+
+	v.SetDefault("jwt.expire_hours", 24)
+
+	v.SetDefault("play_sign.token_ttl_seconds", 300)
+	v.SetDefault("play_sign.secret_redis_key", "zws:media:play_secret")
+	v.SetDefault("play_sign.rotate_hours", 24)
+	v.SetDefault("play_sign.grace_seconds", 600)
+	v.SetDefault("play_sign.zms_push_interval_seconds", 60)
+
+	v.SetDefault("agent.mode", "local")
+	v.SetDefault("agent.exe", "bin/agent/zws-agent")
+	v.SetDefault("agent.config", "configs/agent.yaml")
 }

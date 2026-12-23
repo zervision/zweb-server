@@ -78,9 +78,17 @@ func pushPlaySecret(ctx context.Context, mediaSvc *mediaapp.Service, cli *mediac
 	}
 }
 
+// version 由构建时 -ldflags "-X main.version=<ver>" 注入。
+var version = "dev"
+
 func main() {
 	cfgPath := flag.String("config", "configs/config.yaml", "配置文件路径")
+	showVersion := flag.Bool("version", false, "打印版本号后退出")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {

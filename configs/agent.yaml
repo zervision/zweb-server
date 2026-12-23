@@ -1,7 +1,7 @@
 # 设备代理配置（本地托管时由 server 自动拉起并注入平台地址与口令，一般不用改）
 
 agent_id: local-agent
-platform_url: http://127.0.0.1:18091
+platform_url: http://127.0.0.1:80
 endpoint: http://127.0.0.1:19000
 listen: 0.0.0.0:19000
 plugin_dir: bin/agent/plugins

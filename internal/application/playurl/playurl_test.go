@@ -39,11 +39,11 @@ func TestCloudPlaybackURLs(t *testing.T) {
 
 func TestNodeDefaultRTSPPort(t *testing.T) {
 	n := Node{IP: "10.0.0.8", HTTPPort: 8080}
-	if got := n.rtspBase(); got != "rtsp://10.0.0.8:8554" {
+	if got := n.rtspBase(); got != "rtsp://10.0.0.8:554" {
 		t.Errorf("rtspBase = %q", got)
 	}
 	urls := LiveURLs(n, "live", "S")
-	if urls["rtsp"] != "rtsp://10.0.0.8:8554/live/S" {
+	if urls["rtsp"] != "rtsp://10.0.0.8:554/live/S" {
 		t.Errorf("rtsp live = %q", urls["rtsp"])
 	}
 	if urls["ws"] != "ws://10.0.0.8:8080/live/S.flv" {

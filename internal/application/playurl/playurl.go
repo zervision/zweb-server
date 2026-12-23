@@ -17,7 +17,7 @@ import (
 )
 
 // defaultRTSPPort RTSP 端口缺省值（媒体节点注册会带真实端口，此值仅兜底）。
-const defaultRTSPPort = 8554
+const defaultRTSPPort = 554
 
 // Node 播放服务端地址（ZMS 直播/设备回放与 ZCS 云端回放共用）。
 type Node struct {

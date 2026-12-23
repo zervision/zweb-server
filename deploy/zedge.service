@@ -1,0 +1,19 @@
+[Unit]
+Description=zedge (zeroo-web-server: AIoT control plane)
+Documentation=https://github.com/zeroo-tech/zedge
+After=network-online.target mysql.service redis.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/zedge
+ExecStart=/opt/zedge/bin/zws-server --config /opt/zedge/configs/config.yaml
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+# 本地托管的设备代理 zws-agent 由主进程拉起并守护，随主进程一起退出。
+KillMode=control-group
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
