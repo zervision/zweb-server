@@ -47,9 +47,13 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags plugaccess -o bin/zws-serve
 
 ## 配置
 
-只有 `configs/` 下两个文件，打开按实际环境改一下即可：
+只有 `configs/` 下两个文件，首次复制模板后按实际环境改 CHANGE_ME 处即可：
 
-- **configs/config.yaml** —— 服务端口（默认 80）、MySQL/Redis（默认本机）、播放签名、GB28181 默认段等
+```bash
+cp configs/config.example.yaml configs/config.yaml   # 真实配置不入库
+```
+
+- **configs/config.yaml** —— 服务端口（默认 80）、对外基址 public_url、MySQL/Redis（默认本机）、播放签名、GB28181 默认段等
 - **configs/agent.yaml** —— 设备代理配置，本地托管时一般不用改
 
 参考模板：[zdesign/templates/zedge-config.yaml](../zdesign/templates/zedge-config.yaml)。
