@@ -5,6 +5,8 @@
 server:
   port: 80
   mode: release
+  # 对外访问基地址（如 https://cam.example.com 或 http://1.2.3.4）；留空按媒体节点地址直连
+  public_url: ""
 
 # 数据库
 mysql:
@@ -40,3 +42,18 @@ agent:
   config: configs/agent.yaml
   token: ""
   args: []
+
+# GB28181 平台侧默认参数（首次启动库中无配置时用它初始化 zws_gb_sip_config；默认端口 5060）
+gb28181:
+  enable: true
+  device_id: "CHANGE_ME_20位平台国标编码"
+  domain: "3402000000"
+  password: "CHANGE_ME"
+  ip: ""
+  port: 5060
+  transport: udp            # udp | tcp
+  stream_mode: udp
+  alarm: false
+  require_pre_register: false
+  auto_mount_catalog: true
+  catalog_with_region: false

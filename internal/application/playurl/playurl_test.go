@@ -57,3 +57,30 @@ func TestCloudPlayBase(t *testing.T) {
 		t.Errorf("CloudPlayBase = %q, want %q", got, want)
 	}
 }
+
+func TestPublicBaseRewritesURLs(t *testing.T) {
+	Configure(nil)
+	SetPublicBase("https://cam.example.com/")
+	defer SetPublicBase("")
+
+	n := Node{IP: "10.0.0.8", HTTPPort: 8080, RTSPPort: 554}
+	urls := LiveURLs(n, "live", "S")
+	want := map[string]string{
+		"flv":  "https://cam.example.com/live/S.flv",
+		"ws":   "wss://cam.example.com/live/S.flv",
+		"hls":  "https://cam.example.com/live/S.m3u8",
+		"rtsp": "rtsp://cam.example.com:554/live/S",
+		"whep": "https://cam.example.com/index/api/whep?app=live&stream=S",
+	}
+	for k, w := range want {
+		if urls[k] != w {
+			t.Errorf("%s = %q, want %q", k, urls[k], w)
+		}
+	}
+
+	SetPublicBase("http://1.2.3.4")
+	urls = LiveURLs(n, "live", "S")
+	if urls["flv"] != "http://1.2.3.4/live/S.flv" || urls["ws"] != "ws://1.2.3.4/live/S.flv" {
+		t.Errorf("http public base: flv=%q ws=%q", urls["flv"], urls["ws"])
+	}
+}

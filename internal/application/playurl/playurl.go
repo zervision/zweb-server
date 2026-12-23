@@ -26,12 +26,57 @@ type Node struct {
 	RTSPPort int
 }
 
-func (n Node) httpBase() string { return "http://" + n.IP + ":" + strconv.Itoa(n.HTTPPort) }
+// publicBase 是对外访问基地址（server.public_url），空表示未配置、按节点地址直连。
+var publicBase string
+
+// SetPublicBase 设置对外访问基地址（启动时调用一次）。传空表示禁用。
+func SetPublicBase(u string) { publicBase = strings.TrimRight(strings.TrimSpace(u), "/") }
+
+// hostFromBase 取基地址里的 host[:port]，去掉 scheme 与路径。
+func hostFromBase() string {
+	u := publicBase
+	if i := strings.Index(u, "://"); i >= 0 {
+		u = u[i+3:]
+	}
+	if i := strings.Index(u, "/"); i >= 0 {
+		u = u[:i]
+	}
+	return u
+}
+
+func (n Node) httpBase() string {
+	if publicBase != "" {
+		return publicBase
+	}
+	return "http://" + n.IP + ":" + strconv.Itoa(n.HTTPPort)
+}
+
+// wsScheme 按 public_url 选 ws/wss；未配置按原 http 节点用 ws。
+func wsScheme() string {
+	if strings.HasPrefix(publicBase, "https://") {
+		return "wss://"
+	}
+	return "ws://"
+}
+
+func (n Node) wsBase() string {
+	if publicBase != "" {
+		return wsScheme() + hostFromBase()
+	}
+	return "ws://" + n.IP + ":" + strconv.Itoa(n.HTTPPort)
+}
 
 func (n Node) rtspBase() string {
 	port := n.RTSPPort
 	if port <= 0 {
 		port = defaultRTSPPort
+	}
+	if publicBase != "" {
+		host := hostFromBase()
+		if i := strings.LastIndex(host, ":"); i >= 0 && strings.Count(host, ":") == 1 {
+			host = host[:i]
+		}
+		return "rtsp://" + host + ":" + strconv.Itoa(port)
 	}
 	return "rtsp://" + n.IP + ":" + strconv.Itoa(port)
 }
@@ -41,7 +86,7 @@ func LiveURLs(n Node, app, stream string) map[string]string {
 	httpBase := n.httpBase()
 	return map[string]string{
 		"flv":  Append(fmt.Sprintf("%s/%s/%s.flv", httpBase, app, stream), app, stream),
-		"ws":   Append(fmt.Sprintf("ws://%s:%d/%s/%s.flv", n.IP, n.HTTPPort, app, stream), app, stream),
+		"ws":   Append(fmt.Sprintf("%s/%s/%s.flv", n.wsBase(), app, stream), app, stream),
 		"hls":  Append(fmt.Sprintf("%s/%s/%s.m3u8", httpBase, app, stream), app, stream),
 		"rtsp": Append(fmt.Sprintf("%s/%s/%s", n.rtspBase(), app, stream), app, stream),
 		"whep": Append(fmt.Sprintf("%s/index/api/whep?app=%s&stream=%s", httpBase, app, stream), app, stream),

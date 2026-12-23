@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"strings"
 	accessapp "zweb-server/internal/application/access"
 	accesstokenapp "zweb-server/internal/application/accesstoken"
 	"zweb-server/internal/application/auth"
@@ -31,6 +32,7 @@ import (
 	roleapp "zweb-server/internal/application/role"
 	userapp "zweb-server/internal/application/user"
 	"zweb-server/internal/config"
+	domaingbconfig "zweb-server/internal/domain/gbconfig"
 	"zweb-server/internal/gbsip"
 	"zweb-server/internal/infrastructure/configfile"
 	"zweb-server/internal/infrastructure/mediaclient"
@@ -48,6 +50,40 @@ import (
 
 // playSecretMgr 播放验签密钥管理器（仅 url_sign_enable 开启时非空）。
 var playSecretMgr *playsecret.Manager
+
+// seedGBConfigFromFile 首次启动（库中无国标配置）时用配置文件 gb28181 段初始化数据库。
+// 已存在配置不覆盖（页面保存过的以库为准）。
+func seedGBConfigFromFile(cfg *config.Config, repo *persistence.GBConfigRepository) {
+	g := cfg.GB28181
+	if !g.Enable || g.DeviceID == "" || strings.Contains(g.DeviceID, "CHANGE_ME") {
+		return
+	}
+	cur, err := repo.Get()
+	if err != nil {
+		log.Printf("读取国标配置失败: %v", err)
+		return
+	}
+	if cur != nil && cur.DeviceID != "" {
+		return
+	}
+	if err := repo.Update(&domaingbconfig.Config{
+		IP:                 g.IP,
+		Port:               g.Port,
+		Domain:             g.Domain,
+		DeviceID:           g.DeviceID,
+		Password:           g.Password,
+		Alarm:              g.Alarm,
+		RequirePreRegister: g.RequirePreRegister,
+		Transport:          g.Transport,
+		StreamMode:         g.StreamMode,
+		AutoMountCatalog:   g.AutoMountCatalog,
+		CatalogWithRegion:  g.CatalogWithRegion,
+	}); err != nil {
+		log.Printf("初始化国标配置失败: %v", err)
+		return
+	}
+	log.Printf("已按配置文件 gb28181 段初始化国标 SIP 配置（device_id=%s）", g.DeviceID)
+}
 
 // secondsOr 把非正的秒数替换为默认值并转为 time.Duration。
 func secondsOr(v, def int) time.Duration {
@@ -96,6 +132,7 @@ func main() {
 	}
 
 	gin.SetMode(cfg.Server.Mode)
+	playurl.SetPublicBase(cfg.Server.PublicURL)
 
 	db, err := persistence.Open(cfg.MySQL)
 	if err != nil {
@@ -120,6 +157,7 @@ func main() {
 	roleRepo := persistence.NewRoleRepository(db)
 	accessTokenRepo := persistence.NewAccessTokenRepository(db)
 	gbCodeSeqRepo := persistence.NewGBCodeSeqRepository(db)
+	seedGBConfigFromFile(cfg, gbCfgRepo)
 	gbConfigSvc := gbconfigapp.NewService(gbCfgRepo)
 	gbConfigSvc.SetRegionProvider(catalogRepo)
 	catalogSvc := catalogapp.NewService(catalogRepo, gbCfgRepo)

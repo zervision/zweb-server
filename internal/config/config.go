@@ -15,6 +15,24 @@ type Config struct {
 	JWT      JWTConfig      `mapstructure:"jwt"`
 	Agent    AgentConfig    `mapstructure:"agent"`
 	PlaySign PlaySignConfig `mapstructure:"play_sign"`
+	GB28181  GB28181Config  `mapstructure:"gb28181"`
+}
+
+// GB28181Config 平台侧国标 SIP 默认参数（对应 zws_gb_sip_config 初始值）。
+// 数据库已有配置时以数据库为准；仅在首次启动（库中无记录）时用它初始化。
+type GB28181Config struct {
+	Enable             bool   `mapstructure:"enable"`
+	IP                 string `mapstructure:"ip"`
+	Port               int    `mapstructure:"port"`
+	Domain             string `mapstructure:"domain"`
+	DeviceID           string `mapstructure:"device_id"`
+	Password           string `mapstructure:"password"`
+	Transport          string `mapstructure:"transport"`
+	StreamMode         string `mapstructure:"stream_mode"`
+	Alarm              bool   `mapstructure:"alarm"`
+	RequirePreRegister bool   `mapstructure:"require_pre_register"`
+	AutoMountCatalog   bool   `mapstructure:"auto_mount_catalog"`
+	CatalogWithRegion  bool   `mapstructure:"catalog_with_region"`
 }
 
 // PlaySignConfig 播放地址防盗链签名配置（只作用于“下发的播放 URL 签名”，
@@ -40,6 +58,9 @@ type PlaySignConfig struct {
 type ServerConfig struct {
 	Port int    `mapstructure:"port"`
 	Mode string `mapstructure:"mode"`
+	// PublicURL 对外访问基地址（如 https://cam.example.com 或 http://1.2.3.4）。
+	// 非空时播放地址按它拼（http/https/wss + 默认端口），不再写死媒体节点 IP:端口。
+	PublicURL string `mapstructure:"public_url"`
 }
 
 // AgentConfig 是本地协议宿主（zws-agent）的托管配置。
@@ -123,4 +144,10 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault("agent.mode", "local")
 	v.SetDefault("agent.exe", "bin/agent/zws-agent")
 	v.SetDefault("agent.config", "configs/agent.yaml")
+
+	v.SetDefault("gb28181.enable", true)
+	v.SetDefault("gb28181.port", 5060)
+	v.SetDefault("gb28181.domain", "3402000000")
+	v.SetDefault("gb28181.transport", "udp")
+	v.SetDefault("gb28181.stream_mode", "udp")
 }
