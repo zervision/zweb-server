@@ -14,7 +14,7 @@ export default defineConfig({
     port: 18092,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:80',
+        target: process.env.VITE_API_TARGET || 'http://127.0.0.1:18091',
         changeOrigin: true
       }
     }
