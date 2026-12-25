@@ -300,6 +300,12 @@ export default {
     }
   },
   watch: {
+    computedCode(v) {
+      // 默认继承平台前缀 / 字典默认值等自动推导出的编号也要回传给父组件
+      if (v === this.value) return
+      this.$emit('input', v || '')
+      this.$emit('valid-change', this.valid)
+    },
     value(v) {
       // 自己 emit 出去再回流的值（与 computedCode 一致）不重复解析；外部赋值才重新解析。
       if (v === this.computedCode) return
