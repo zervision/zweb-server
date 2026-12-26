@@ -104,6 +104,9 @@ type Service struct {
 	mu       sync.Mutex
 	drivers  map[string]port.PlaybackDriver
 	sessions map[string]*session // stream -> 回放会话
+	// 正在起播中的流计数（stream -> 并发起播数）：拖动进度条时客户端 stop 与 start
+	// 并发，stop 走到“无会话记录按流名兜底回收”路径时据此让路，不误关新起的流。
+	starting map[string]int
 
 	// ONVIF 录像检索缓存：起播时复用刚查到的 RecordingToken，不再重复走一遍
 	// Recording Search（设备侧检索是秒级往返）。
@@ -138,6 +141,7 @@ func NewService(media domainmedia.Repository, zms MediaClient) *Service {
 		recordTimeout: defaultTimeout,
 		drivers:       make(map[string]port.PlaybackDriver),
 		sessions:      make(map[string]*session),
+		starting:      make(map[string]int),
 		onvifRecs:     make(map[string]onvifRecCache),
 	}
 }
@@ -187,7 +191,37 @@ func (s *Service) StartPlayback(ctx context.Context, ch *channel.Channel, dev *d
 	if endMs <= startMs {
 		return nil, errors.New("回放时间段无效")
 	}
+	stream := playbackStream(dev, ch)
+	s.markStarting(stream, 1)
+	defer s.markStarting(stream, -1)
 	return d.StartPlayback(ctx, ch, dev, b, port.PlaybackRequest{StartMs: startMs, EndMs: endMs})
+}
+
+// markStarting 增减某路流的在途起播计数（delta 为 +1/-1）。
+func (s *Service) markStarting(stream string, delta int) {
+	if stream == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.starting == nil {
+		s.starting = make(map[string]int)
+	}
+	s.starting[stream] += delta
+	if s.starting[stream] <= 0 {
+		delete(s.starting, stream)
+	}
+	s.mu.Unlock()
+}
+
+// startingCount 返回某路流当前在途的起播数。
+func (s *Service) startingCount(stream string) int {
+	if stream == "" {
+		return 0
+	}
+	s.mu.Lock()
+	n := s.starting[stream]
+	s.mu.Unlock()
+	return n
 }
 
 // StopPlayback 停止设备侧回放（幂等）。

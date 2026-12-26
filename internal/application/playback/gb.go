@@ -15,6 +15,9 @@ import (
 	"zweb-server/internal/gbsip"
 )
 
+// gbPlaybackReadyTimeout GB28181 回放 INVITE 后等待设备推流到媒体节点出帧的上限。
+const gbPlaybackReadyTimeout = 10 * time.Second
+
 // gbDriver GB28181 设备侧录像查询/回放驱动。
 // 流程：RecordInfo 检索 → OpenRTP 收流 → Playback INVITE（媒体落 ZMS，流名 *_playback）。
 type gbDriver struct {
@@ -73,6 +76,25 @@ func (d gbDriver) StartPlayback(ctx context.Context, ch *channel.Channel, dev *d
 	if stream == "" {
 		return nil, errors.New("设备或通道内码缺失")
 	}
+	// 同一通道/同名流先回收旧回放会话（发 BYE 关旧对话），再开新收流口。
+	// 必须先于新 INVITE：新 INVITE 会覆盖会话表里同名的旧会话与对话，晚发的 BYE
+	// 会打到新对话上，设备把刚起的新回放停掉（拖动进度条时表现为“回放流启动超时”）。
+	d.s.mu.Lock()
+	var stale []*session
+	if old := d.s.sessions[stream]; old != nil {
+		stale = append(stale, old)
+		delete(d.s.sessions, stream)
+	}
+	for k, old := range d.s.sessions {
+		if old.channelID == ch.ID {
+			stale = append(stale, old)
+			delete(d.s.sessions, k)
+		}
+	}
+	d.s.mu.Unlock()
+	for _, old := range stale {
+		d.s.closeSession(context.Background(), old)
+	}
 	// 清理同名残留（上段未正常结束/设备仍推旧端口时，避免僵尸流占位）。
 	_ = d.s.zms.CloseRTP(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
 	_ = d.s.zms.CloseStream(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
@@ -89,24 +111,22 @@ func (d gbDriver) StartPlayback(ctx context.Context, ch *channel.Channel, dev *d
 		return nil, fmt.Errorf("发起回放失败: %w", err)
 	}
 
+	// INVITE 发出后设备要开录像、搜槽位才会推首包，这期间 ZMS 上同名流还没有轨道，
+	// 客户端这时来 DESCRIBE 会收到 404。等媒体节点真正出流后再把地址交出去。
+	if err := d.s.waitStream(ctx, *node, stream, gbPlaybackReadyTimeout); err != nil {
+		_ = d.gb.CloseInvite(stream)
+		_ = d.s.zms.CloseRTP(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
+		_ = d.s.zms.CloseStream(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
+		return nil, err
+	}
+
 	sess := &session{
 		deviceID: dev.ID, gbDevice: devGB, channelID: ch.ID,
 		protocol: device.ProtocolGB28181, stream: stream, node: *node,
 	}
 	d.s.mu.Lock()
-	// 同一通道只保留一路设备侧回放，避免重复起播泄漏。
-	var stale *session
-	for k, old := range d.s.sessions {
-		if old.channelID == ch.ID && k != stream {
-			stale = old
-			delete(d.s.sessions, k)
-		}
-	}
 	d.s.sessions[stream] = sess
 	d.s.mu.Unlock()
-	if stale != nil {
-		d.s.closeSession(context.Background(), stale)
-	}
 	return &port.PlaybackStream{URLs: playURLs(*node, liveApp, stream), SessionID: stream}, nil
 }
 
@@ -122,6 +142,11 @@ func (d gbDriver) StopPlayback(ctx context.Context, ch *channel.Channel, dev *de
 	d.s.mu.Unlock()
 	if sess != nil {
 		d.s.closeSession(ctx, sess)
+		return nil
+	}
+	// 同名流正在起播（拖动进度条的 stop 与 start 并发）：stop 语义上是关旧会话，
+	// 这里不能按流名去关，否则会把刚发出去的新 INVITE/收流口一起关掉。
+	if d.s.startingCount(stream) > 0 {
 		return nil
 	}
 	// 无会话记录（进程重启等）：尽力回收。

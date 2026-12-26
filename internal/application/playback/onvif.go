@@ -222,6 +222,8 @@ func (s *Service) lookupOnvifRecordings(deviceID int64, sourceToken string, star
 }
 
 // waitStream 等待拉流代理在媒体节点上出流（首次出帧/有码率），超时返回错误。
+// media/list 只列已出帧（online）的流；BytesSpeed 秒级采样、首帧后约 1 秒才有值，
+// 所以同时看 TotalBytes（累计入流量，首包即正），避免每次起播白等那一秒。
 func (s *Service) waitStream(ctx context.Context, node domainmedia.Node, stream string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -232,7 +234,7 @@ func (s *Service) waitStream(ctx context.Context, node domainmedia.Node, stream 
 		stats, err := s.zms.StreamStats(cctx, node.IP, node.HTTPPort, node.Secret, liveApp)
 		cancel()
 		if err == nil {
-			if st, ok := stats[stream]; ok && st.BytesSpeed > 0 {
+			if st, ok := stats[stream]; ok && (st.BytesSpeed > 0 || st.TotalBytes > 0) {
 				return nil
 			}
 		}
