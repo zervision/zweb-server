@@ -104,6 +104,17 @@ type Service struct {
 	mu       sync.Mutex
 	drivers  map[string]port.PlaybackDriver
 	sessions map[string]*session // stream -> 回放会话
+
+	// ONVIF 录像检索缓存：起播时复用刚查到的 RecordingToken，不再重复走一遍
+	// Recording Search（设备侧检索是秒级往返）。
+	onvifRecMu sync.Mutex
+	onvifRecs  map[string]onvifRecCache
+}
+
+// onvifRecCache 一次 ONVIF 录像检索的结果（按设备+视频源缓存）。
+type onvifRecCache struct {
+	recs      []port.DeviceRecording
+	expiresAt time.Time
 }
 
 // session 一路设备侧回放会话（停止/121 回收时恢复上下文）。
@@ -127,6 +138,7 @@ func NewService(media domainmedia.Repository, zms MediaClient) *Service {
 		recordTimeout: defaultTimeout,
 		drivers:       make(map[string]port.PlaybackDriver),
 		sessions:      make(map[string]*session),
+		onvifRecs:     make(map[string]onvifRecCache),
 	}
 }
 

@@ -40,6 +40,8 @@ func (d onvifDriver) QueryRecords(ctx context.Context, ch *channel.Channel, dev 
 	if err != nil {
 		return nil, err
 	}
+	// 检索结果顺手缓存，起播时直接取 RecordingToken，不再重复检索设备。
+	d.s.storeOnvifRecordings(dev.ID, onvifSourceToken(ch), recs)
 	out := make([]port.RecordedSegment, 0, len(recs))
 	for _, r := range recs {
 		start, end := r.StartMs, r.EndMs
@@ -79,9 +81,14 @@ func (d onvifDriver) StartPlayback(ctx context.Context, ch *channel.Channel, dev
 		return nil, errors.New("设备或通道内码缺失")
 	}
 
-	recs, err := d.pb.SearchRecordings(ctx, dev.ID, onvifSourceToken(ch), req.StartMs, req.EndMs)
-	if err != nil {
-		return nil, err
+	recs := d.s.lookupOnvifRecordings(dev.ID, onvifSourceToken(ch), req.StartMs)
+	if recs == nil {
+		var rerr error
+		recs, rerr = d.pb.SearchRecordings(ctx, dev.ID, onvifSourceToken(ch), req.StartMs, req.EndMs)
+		if rerr != nil {
+			return nil, rerr
+		}
+		d.s.storeOnvifRecordings(dev.ID, onvifSourceToken(ch), recs)
 	}
 	rec := pickRecording(recs, req.StartMs)
 	if rec == nil {
@@ -173,6 +180,45 @@ func pickRecording(recs []port.DeviceRecording, startMs int64) *port.DeviceRecor
 		return after
 	}
 	return &recs[len(recs)-1]
+}
+
+// onvifRecTTL ONVIF 检索缓存有效期：新录像封口后会过期重查，不会一直吃旧结果。
+const onvifRecTTL = 2 * time.Minute
+
+func onvifRecKey(deviceID int64, sourceToken string) string {
+	return fmt.Sprintf("%d|%s", deviceID, sourceToken)
+}
+
+// storeOnvifRecordings 缓存一次检索结果（切片拷贝，避免调用方后续改动污染缓存）。
+func (s *Service) storeOnvifRecordings(deviceID int64, sourceToken string, recs []port.DeviceRecording) {
+	cp := append([]port.DeviceRecording(nil), recs...)
+	s.onvifRecMu.Lock()
+	s.onvifRecs[onvifRecKey(deviceID, sourceToken)] = onvifRecCache{
+		recs: cp, expiresAt: time.Now().Add(onvifRecTTL),
+	}
+	s.onvifRecMu.Unlock()
+}
+
+// lookupOnvifRecordings 起播前查缓存：命中且录像条目确实覆盖起播时刻才返回，
+// 否则返回 nil 让调用方重新检索（缓存过期/时间窗变了都不硬用旧结果）。
+func (s *Service) lookupOnvifRecordings(deviceID int64, sourceToken string, startMs int64) []port.DeviceRecording {
+	key := onvifRecKey(deviceID, sourceToken)
+	s.onvifRecMu.Lock()
+	defer s.onvifRecMu.Unlock()
+	c, ok := s.onvifRecs[key]
+	if !ok {
+		return nil
+	}
+	if time.Now().After(c.expiresAt) {
+		delete(s.onvifRecs, key)
+		return nil
+	}
+	for _, r := range c.recs {
+		if startMs >= r.StartMs && startMs < r.EndMs {
+			return c.recs
+		}
+	}
+	return nil
 }
 
 // waitStream 等待拉流代理在媒体节点上出流（首次出帧/有码率），超时返回错误。
