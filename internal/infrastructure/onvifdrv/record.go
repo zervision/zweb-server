@@ -18,9 +18,10 @@ import (
 
 const (
 	recordSearchTimeout = 6 * time.Second  // 一次检索总时限
-	recordSearchWait    = 2 * time.Second  // 单次结果拉取最长阻塞
+	recordSearchWait    = 500 * time.Millisecond // 单次结果拉取最长阻塞：别让设备把整段 WaitTime 睡满
 	recordSearchKeep    = 10 * time.Second // 检索会话保活时长
 	recordSearchMax     = 200              // 单次检索最多条目
+	recordSearchRounds  = 16               // 结果轮询上限（防设备不阻塞时空转）
 )
 
 // SearchRecordings 检索设备侧录像；sourceToken 为空检索全部。
@@ -80,9 +81,12 @@ func (c *client) search(ctx context.Context, sources []string) ([]port.DeviceRec
 	}()
 
 	var infos []onviflib.RecordingInformation
-	for {
+	for round := 0; round < recordSearchRounds; round++ {
 		res, err := c.c.GetRecordingSearchResults(sctx, token, 1, recordSearchMax, recordSearchWait)
 		if err != nil {
+			if len(infos) > 0 {
+				break // 已拿到部分结果：不再报错，交给上层用
+			}
 			return nil, err
 		}
 		infos = append(infos, res.Recordings...)

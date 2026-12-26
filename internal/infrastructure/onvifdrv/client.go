@@ -4,21 +4,47 @@ package onvifdrv
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	onviflib "zweb-server/3rdpart/onvif-go"
 	onvifapp "zweb-server/internal/application/onvif"
 )
 
-const requestTimeout = 8 * time.Second
+const (
+	requestTimeout = 8 * time.Second
+	// sessionTTL ONVIF 会话复用时长：Initialize（GetCapabilities）等发现步骤
+	// 每路操作都重来一遍太亏，同一设备短时间内的操作复用同一个客户端。
+	sessionTTL = 3 * time.Minute
+)
 
-// Factory 按接入地址创建 ONVIF 会话。
-type Factory struct{}
+type sessionEntry struct {
+	client  onvifapp.Client
+	expires time.Time
+}
 
-func NewFactory() *Factory { return &Factory{} }
+// Factory 按接入地址创建 ONVIF 会话（短时缓存，避免每次操作重新 Initialize）。
+type Factory struct {
+	mu       sync.Mutex
+	sessions map[string]*sessionEntry
+}
+
+func NewFactory() *Factory { return &Factory{sessions: make(map[string]*sessionEntry)} }
 
 // Open 创建客户端并发现各服务端点（Initialize）；鉴权失败/不可达在此返回错误。
 func (f *Factory) Open(ctx context.Context, endpoint, username, password string) (onvifapp.Client, error) {
+	key := endpoint + "\x00" + username + "\x00" + password
+	now := time.Now()
+	f.mu.Lock()
+	if e := f.sessions[key]; e != nil && now.Before(e.expires) {
+		e.expires = now.Add(sessionTTL)
+		c := e.client
+		f.mu.Unlock()
+		return c, nil
+	}
+	delete(f.sessions, key)
+	f.mu.Unlock()
+
 	c, err := onviflib.NewClient(endpoint,
 		onviflib.WithCredentials(username, password),
 		onviflib.WithTimeout(requestTimeout),
@@ -29,7 +55,16 @@ func (f *Factory) Open(ctx context.Context, endpoint, username, password string)
 	if err := c.Initialize(ctx); err != nil {
 		return nil, err
 	}
-	return &client{c: c}, nil
+	cl := &client{c: c}
+	f.mu.Lock()
+	for k, e := range f.sessions {
+		if now.After(e.expires) {
+			delete(f.sessions, k)
+		}
+	}
+	f.sessions[key] = &sessionEntry{client: cl, expires: now.Add(sessionTTL)}
+	f.mu.Unlock()
+	return cl, nil
 }
 
 type client struct {
