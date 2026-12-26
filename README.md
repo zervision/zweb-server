@@ -1,8 +1,10 @@
 # zweb-server
 
-边端视频物联平台。把 GB28181、ONVIF 和厂商插件接入的摄像机、通道统一成一套模型来管理，提供 Web 管理页面和客户端 API。
+zeroo vision 的边端视频物联平台。把 GB28181、ONVIF 和厂商插件接入的摄像机、通道统一成一套模型来管理，提供 Web 管理页面和客户端 API。
 
-视频流不经过这个服务：预览时平台向媒体引擎申请流地址，播放器直连 ZMS / ZCS。它不做转码、不转发、不落盘视频。
+## 做什么的
+
+一批摄像头接进来，管设备、管通道、管目录、管录像计划、管报警，给浏览器和客户端提供统一的预览、回放接口。视频流不经过这个服务：预览时平台向媒体引擎申请流地址，播放器直连 ZMS / ZCS。它不做转码、不转发、不落盘视频。
 
 ## 有什么
 
@@ -17,7 +19,15 @@
 
 每个菜单页面做什么、对应哪些代码，见 [docs/zeroo-web-server功能清单.md](docs/zeroo-web-server功能清单.md)。
 
-## 编译
+## 优势
+
+- 标准协议接入：GB28181 内置 SIP 服务器，ONVIF 原生支持，海康等私有 SDK 走插件，设备可以混着接
+- 只做控制面：不转码、不转发、不落盘视频，视频由播放器直连 ZMS / ZCS，平台压力小
+- 设备、通道、能力一套模型，换接入协议不用换上层业务
+- 云端录像和设备本地录像统一成一个回放接口，浏览器和客户端不用区分
+- 自带 Web 管理台和设备代理，Windows 下建库、改配置就能跑
+
+## 怎么编译
 
 后端 Go（无 CGO），前端 Node + Vite，分开编。设备代理和插件运行时已随仓库放在 `bin/agent/`，不需要自己编。
 
@@ -44,7 +54,7 @@ Linux arm64：把 `GOARCH` 换成 `arm64`，前端同上。
 - `bin/agent/` 里的代理和插件是 Windows 版。Linux / ARM 部署如果没有同平台 agent，把 `configs/config.yaml` 里的 `agent.mode` 设为 `off`，GB28181 / ONVIF 接入不受影响
 - 媒体引擎 zmedia-fusion 按目标平台单独准备（见 [zmedia-fusion-pub](https://github.com/zervision/zmedia-fusion-pub) 或源码构建）
 
-## 配置
+## 怎么用
 
 需要 MySQL（Redis 可选）。首次复制模板并建库：
 
@@ -56,7 +66,7 @@ mysql -uroot -p < sql/init_zws_mysql.sql
 - `configs/config.yaml`：服务端口（默认 80）、对外基址 `public_url`、MySQL / Redis、播放签名、GB28181 默认参数等，按环境改 `CHANGE_ME` 处
 - `configs/agent.yaml`：设备代理配置，本地托管一般不用改
 
-## 运行
+启动：
 
 ```bash
 # 后端（默认读 configs/config.yaml）
