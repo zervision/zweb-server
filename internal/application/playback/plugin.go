@@ -151,6 +151,9 @@ func (d pluginDriver) StartPlayback(ctx context.Context, ch *channel.Channel, de
 		_ = d.s.zms.CloseStream(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
 		return nil, err
 	}
+	if proxyKey != "" {
+		d.s.setProxyKey(stream, proxyKey)
+	}
 
 	sess := &session{
 		deviceID: dev.ID, channelID: ch.ID, protocol: device.ProtocolPlugin,
@@ -185,6 +188,9 @@ func (d pluginDriver) StopPlayback(ctx context.Context, ch *channel.Channel, dev
 	}
 	if d.s.zms != nil {
 		if node, err := d.s.pickNode(); err == nil {
+			if pk := d.s.takeProxyKey(stream); pk != "" {
+				_ = d.s.zms.DelStreamProxy(ctx, node.IP, node.HTTPPort, node.Secret, pk)
+			}
 			_ = d.s.zms.CloseRTP(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
 			_ = d.s.zms.CloseStream(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
 		}

@@ -119,6 +119,7 @@ func (d onvifDriver) StartPlayback(ctx context.Context, ch *channel.Channel, dev
 		_ = d.s.zms.DelStreamProxy(ctx, node.IP, node.HTTPPort, node.Secret, key)
 		return nil, err
 	}
+	d.s.setProxyKey(stream, key)
 
 	sess := &session{
 		deviceID: dev.ID, channelID: ch.ID, protocol: device.ProtocolONVIF,
@@ -144,9 +145,12 @@ func (d onvifDriver) StopPlayback(ctx context.Context, ch *channel.Channel, dev 
 		d.s.closeSession(ctx, sess)
 		return nil
 	}
-	// 无会话记录（进程重启等）：尽力回收同名流。
+	// 无会话记录（进程重启等）：尽力回收同名流与拉流代理。
 	if d.s.zms != nil {
 		if node, err := d.s.pickNode(); err == nil {
+			if pk := d.s.takeProxyKey(stream); pk != "" {
+				_ = d.s.zms.DelStreamProxy(ctx, node.IP, node.HTTPPort, node.Secret, pk)
+			}
 			_ = d.s.zms.CloseStream(ctx, node.IP, node.HTTPPort, node.Secret, liveApp, stream)
 		}
 	}
@@ -221,9 +225,11 @@ func (s *Service) lookupOnvifRecordings(deviceID int64, sourceToken string, star
 	return nil
 }
 
-// waitStream 等待拉流代理在媒体节点上出流（首次出帧/有码率），超时返回错误。
-// media/list 只列已出帧（online）的流；BytesSpeed 秒级采样、首帧后约 1 秒才有值，
-// 所以同时看 TotalBytes（累计入流量，首包即正），避免每次起播白等那一秒。
+// waitStream 等待拉流代理在媒体节点上出流（视频轨就绪），超时返回错误。
+// media/list 只列已出帧（online）的流；PS/RTP 推流音频常先到，只有音频时
+// DESCRIBE 会拿到缺少视频 m-line 的 SDP 导致黑屏，所以必须等 HasVideo 为真
+// （SPS/PPS 已解析）。BytesSpeed 秒级采样、首帧后约 1 秒才有值，同时看
+// TotalBytes（首包即正），避免每次起播白等那一秒。
 func (s *Service) waitStream(ctx context.Context, node domainmedia.Node, stream string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -234,7 +240,8 @@ func (s *Service) waitStream(ctx context.Context, node domainmedia.Node, stream 
 		stats, err := s.zms.StreamStats(cctx, node.IP, node.HTTPPort, node.Secret, liveApp)
 		cancel()
 		if err == nil {
-			if st, ok := stats[stream]; ok && (st.BytesSpeed > 0 || st.TotalBytes > 0) {
+			if st, ok := stats[stream]; ok &&
+				st.HasVideo && (st.BytesSpeed > 0 || st.TotalBytes > 0) {
 				return nil
 			}
 		}

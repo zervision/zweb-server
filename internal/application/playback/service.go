@@ -107,6 +107,10 @@ type Service struct {
 	// 正在起播中的流计数（stream -> 并发起播数）：拖动进度条时客户端 stop 与 start
 	// 并发，stop 走到“无会话记录按流名兜底回收”路径时据此让路，不误关新起的流。
 	starting map[string]int
+	// 回放拉流代理 key（stream -> proxyKey）：会话异常丢失（进程重启/客户端崩溃没发
+	// stop）时，stop 兜底回收仍能精确删掉 ZMS 上还活着的代理，避免拉流代理一直
+	// 重连设备形成僵尸会话。
+	proxyKeys map[string]string
 
 	// ONVIF 录像检索缓存：起播时复用刚查到的 RecordingToken，不再重复走一遍
 	// Recording Search（设备侧检索是秒级往返）。
@@ -142,6 +146,7 @@ func NewService(media domainmedia.Repository, zms MediaClient) *Service {
 		drivers:       make(map[string]port.PlaybackDriver),
 		sessions:      make(map[string]*session),
 		starting:      make(map[string]int),
+		proxyKeys:     make(map[string]string),
 		onvifRecs:     make(map[string]onvifRecCache),
 	}
 }
@@ -224,6 +229,31 @@ func (s *Service) startingCount(stream string) int {
 	return n
 }
 
+// setProxyKey 记录某路流当前回放拉流代理 key。
+func (s *Service) setProxyKey(stream, key string) {
+	if stream == "" || key == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.proxyKeys == nil {
+		s.proxyKeys = make(map[string]string)
+	}
+	s.proxyKeys[stream] = key
+	s.mu.Unlock()
+}
+
+// takeProxyKey 取出并清除某路流记录的拉流代理 key（没有则返回空串）。
+func (s *Service) takeProxyKey(stream string) string {
+	if stream == "" {
+		return ""
+	}
+	s.mu.Lock()
+	k := s.proxyKeys[stream]
+	delete(s.proxyKeys, stream)
+	s.mu.Unlock()
+	return k
+}
+
 // StopPlayback 停止设备侧回放（幂等）。
 func (s *Service) StopPlayback(ctx context.Context, ch *channel.Channel, dev *device.Device, b *device.Binding) error {
 	d, err := s.driver(b)
@@ -274,6 +304,7 @@ func (s *Service) closeSession(ctx context.Context, sess *session) {
 		if sess.proxyKey != "" {
 			_ = s.zms.DelStreamProxy(ctx, sess.node.IP, sess.node.HTTPPort, sess.node.Secret, sess.proxyKey)
 		}
+		s.takeProxyKey(sess.stream)
 		_ = s.zms.CloseStream(ctx, sess.node.IP, sess.node.HTTPPort, sess.node.Secret, liveApp, sess.stream)
 	case device.ProtocolPlugin:
 		if pb := s.plugin; pb != nil {
@@ -285,6 +316,7 @@ func (s *Service) closeSession(ctx context.Context, sess *session) {
 		if sess.proxyKey != "" {
 			_ = s.zms.DelStreamProxy(ctx, sess.node.IP, sess.node.HTTPPort, sess.node.Secret, sess.proxyKey)
 		}
+		s.takeProxyKey(sess.stream)
 		_ = s.zms.CloseRTP(ctx, sess.node.IP, sess.node.HTTPPort, sess.node.Secret, liveApp, sess.stream)
 		_ = s.zms.CloseStream(ctx, sess.node.IP, sess.node.HTTPPort, sess.node.Secret, liveApp, sess.stream)
 	}

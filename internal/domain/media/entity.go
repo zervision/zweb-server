@@ -121,6 +121,8 @@ type StreamStat struct {
 	VideoFps   float64 `json:"videoFps"`
 	Readers    int     `json:"totalReaderCount"`
 	AliveSec   int64   `json:"aliveSecond"`
+	HasVideo   bool    `json:"video"`
+	HasAudio   bool    `json:"audio"`
 }
 
 // Repository 节点仓储（统一节点表 zws_node）。
