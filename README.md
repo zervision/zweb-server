@@ -89,3 +89,7 @@ cd frontend && npm install && npm run dev
 - `frontend/` Vue 管理页面
 - `configs/` 配置模板；`sql/` 建库脚本；`bin/agent/` 设备代理与插件运行时
 - `docs/` 功能清单；`api/openapi.json` 对外 API 定义
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。Copyright (c) 2026 chenqianwu (Zeroo Vision)。
